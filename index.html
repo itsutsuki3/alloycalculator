@@ -1,0 +1,541 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alloy Master | 合金計算ツール</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background: #f8fafc;
+            min-height: 100vh;
+        }
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .math-box {
+            background: #f1f5f9;
+            border-left: 4px solid #4f46e5;
+            padding: 1rem;
+            font-family: monospace;
+            font-size: 0.85rem;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useMemo, useCallback, useEffect } = React;
+
+        const PERIODIC_TABLE = [
+          { symbol: 'Ag', atomicWeight: 107.868 }, { symbol: 'Al', atomicWeight: 26.982 },
+          { symbol: 'Au', atomicWeight: 196.967 }, { symbol: 'B', atomicWeight: 10.811 },
+          { symbol: 'Ba', atomicWeight: 137.327 }, { symbol: 'Be', atomicWeight: 9.012 },
+          { symbol: 'Bi', atomicWeight: 208.980 }, { symbol: 'C', atomicWeight: 12.011 },
+          { symbol: 'Ca', atomicWeight: 40.078 }, { symbol: 'Cd', atomicWeight: 112.411 },
+          { symbol: 'Ce', atomicWeight: 140.116 }, { symbol: 'Co', atomicWeight: 58.933 },
+          { symbol: 'Cr', atomicWeight: 51.996 }, { symbol: 'Cu', atomicWeight: 63.546 },
+          { symbol: 'Dy', atomicWeight: 162.500 }, { symbol: 'Er', atomicWeight: 167.259 },
+          { symbol: 'Eu', atomicWeight: 151.964 }, { symbol: 'Fe', atomicWeight: 55.845 },
+          { symbol: 'Ga', atomicWeight: 69.723 }, { symbol: 'Gd', atomicWeight: 157.250 },
+          { symbol: 'Ge', atomicWeight: 72.630 }, { symbol: 'Hf', atomicWeight: 178.490 },
+          { symbol: 'Ho', atomicWeight: 164.930 }, { symbol: 'In', atomicWeight: 114.818 },
+          { symbol: 'Ir', atomicWeight: 192.217 }, { symbol: 'K', atomicWeight: 39.098 },
+          { symbol: 'La', atomicWeight: 138.905 }, { symbol: 'Li', atomicWeight: 6.941 },
+          { symbol: 'Lu', atomicWeight: 174.967 }, { symbol: 'Mg', atomicWeight: 24.305 },
+          { symbol: 'Mn', atomicWeight: 54.938 }, { symbol: 'Mo', atomicWeight: 95.950 },
+          { symbol: 'Nb', atomicWeight: 92.906 }, { symbol: 'Nd', atomicWeight: 144.242 },
+          { symbol: 'Ni', atomicWeight: 58.693 }, { symbol: 'Os', atomicWeight: 190.230 },
+          { symbol: 'P', atomicWeight: 30.974 }, { symbol: 'Pb', atomicWeight: 207.200 },
+          { symbol: 'Pd', atomicWeight: 106.420 }, { symbol: 'Pr', atomicWeight: 140.908 },
+          { symbol: 'Pt', atomicWeight: 195.084 }, { symbol: 'Re', atomicWeight: 186.207 },
+          { symbol: 'Rh', atomicWeight: 102.906 }, { symbol: 'Ru', atomicWeight: 101.070 },
+          { symbol: 'Sb', atomicWeight: 121.760 }, { symbol: 'Sc', atomicWeight: 44.956 },
+          { symbol: 'Si', atomicWeight: 28.085 }, { symbol: 'Sm', atomicWeight: 150.360 },
+          { symbol: 'Sn', atomicWeight: 118.710 }, { symbol: 'Sr', atomicWeight: 87.620 },
+          { symbol: 'Ta', atomicWeight: 180.948 }, { symbol: 'Tb', atomicWeight: 158.925 },
+          { symbol: 'Ti', atomicWeight: 47.867 }, { symbol: 'Tm', atomicWeight: 168.934 },
+          { symbol: 'V', atomicWeight: 50.942 }, { symbol: 'W', atomicWeight: 183.840 },
+          { symbol: 'Y', atomicWeight: 88.906 }, { symbol: 'Yb', atomicWeight: 173.054 },
+          { symbol: 'Zn', atomicWeight: 65.380 }, { symbol: 'Zr', atomicWeight: 91.224 }
+        ].sort((a, b) => a.symbol.localeCompare(b.symbol));
+
+        // NIST SRD 71, Table A.3: densities of elemental solids at or near room temperature.
+        // Values are g/cm³. For allotropes, the common room-temperature form is used.
+        const REFERENCE_DENSITIES = {
+          Ag: 10.5, Al: 2.70, Au: 19.3, B: 2.34, Ba: 3.62, Be: 1.85, Bi: 9.79, C: 2.2,
+          Ca: 1.54, Cd: 8.69, Ce: 6.770, Co: 8.90, Cr: 7.15, Cu: 8.96, Dy: 8.55,
+          Er: 9.07, Eu: 5.24, Fe: 7.87, Ga: 5.91, Gd: 7.90, Ge: 5.3234, Hf: 13.3,
+          Ho: 8.80, In: 7.31, Ir: 22.5, K: 0.89, La: 6.15, Li: 0.534, Lu: 9.84,
+          Mg: 1.74, Mn: 7.3, Mo: 10.2, Nb: 8.57, Nd: 7.01, Ni: 8.86, Os: 22.59,
+          P: 1.823, Pb: 11.3, Pd: 12.0, Pr: 6.77, Pt: 21.5, Re: 20.8, Rh: 12.4,
+          Ru: 12.1, Sb: 6.68, Sc: 2.99, Si: 2.3290, Sm: 7.52, Sn: 7.265, Sr: 2.64,
+          Ta: 16.4, Tb: 8.23, Ti: 4.506, Tm: 9.32, V: 6.0, W: 19.3, Y: 4.47,
+          Yb: 6.90, Zn: 7.14, Zr: 6.52
+        };
+
+        const App = () => {
+          const [rows, setRows] = useState([
+            { id: '1', elementSymbol: 'Fe', molarRatio: 50, purity: 100 },
+            { id: '2', elementSymbol: 'Ni', molarRatio: 50, purity: 100 },
+          ]);
+          const [baseMode, setBaseMode] = useState('total');
+          const [baseWeight, setBaseWeight] = useState(100);
+          const [copyStatus, setCopyStatus] = useState('結果をコピー');
+          const [showExplanation, setShowExplanation] = useState(false);
+          const [densityOverrides, setDensityOverrides] = useState(() => {
+            try { return JSON.parse(localStorage.getItem('alloy-density-overrides') || '{}'); }
+            catch { return {}; }
+          });
+          useEffect(() => {
+            localStorage.setItem('alloy-density-overrides', JSON.stringify(densityOverrides));
+          }, [densityOverrides]);
+          const normalizeSymbol = (symbol) => symbol ? symbol.trim().charAt(0).toUpperCase() + symbol.trim().slice(1).toLowerCase() : '';
+          const getDensity = (symbol) => {
+            const key = normalizeSymbol(symbol);
+            const value = densityOverrides[key] ?? REFERENCE_DENSITIES[key];
+            return value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
+          };
+
+          const updateRow = (id, updates) => {
+            setRows(prev => prev.map(row => row.id === id ? { ...row, ...updates } : row));
+          };
+
+          const addRow = () => {
+            setRows(prev => [...prev, { id: Date.now().toString(), elementSymbol: '', molarRatio: 0, purity: 100 }]);
+          };
+
+          const removeRow = (id) => {
+            if (rows.length > 1) {
+              setRows(prev => prev.filter(row => row.id !== id));
+              if (baseMode === id) setBaseMode('total');
+            }
+          };
+
+          const getElement = (symbol) => {
+            if (!symbol) return null;
+            const formatted = symbol.trim().charAt(0).toUpperCase() + symbol.trim().slice(1).toLowerCase();
+            return PERIODIC_TABLE.find(e => e.symbol === formatted);
+          };
+
+          const summary = useMemo(() => {
+            const intermediate = rows.map(row => {
+              const el = getElement(row.elementSymbol);
+              const mw = el ? el.atomicWeight : 0;
+              const weightContribution = mw * (row.molarRatio / 100);
+              return {
+                id: row.id,
+                symbol: el ? el.symbol : (row.elementSymbol || '?'),
+                atomicWeight: mw,
+                molarRatio: row.molarRatio,
+                weightContribution,
+                purity: row.purity / 100,
+                density: getDensity(row.elementSymbol)
+              };
+            });
+
+            const totalContribution = intermediate.reduce((s, r) => s + r.weightContribution, 0);
+            const weightFractions = intermediate.map(res => 
+              totalContribution > 0 ? res.weightContribution / totalContribution : 0
+            );
+
+            // Raw sum factor: Σ(fraction_i / purity_i)
+            const rawSumFactor = weightFractions.reduce((s, wf, i) => {
+              const p = intermediate[i].purity || 0.000001;
+              return s + (wf / p);
+            }, 0);
+
+            let pureAlloyTotal = 0;
+            if (baseMode === 'total') {
+              // M_pure * rawSumFactor = baseWeight
+              pureAlloyTotal = rawSumFactor > 0 ? baseWeight / rawSumFactor : 0;
+            } else {
+              // Find the row for specific raw weight constraint
+              const idx = rows.findIndex(r => r.id === baseMode);
+              if (idx !== -1 && weightFractions[idx] > 0) {
+                const p = intermediate[idx].purity || 1;
+                // raw_k = (M_pure * fraction_k) / p_k => M_pure = (raw_k * p_k) / fraction_k
+                pureAlloyTotal = (baseWeight * p) / weightFractions[idx];
+              }
+            }
+
+            const results = intermediate.map((res, i) => {
+              const wFraction = weightFractions[i];
+              const targetPureWeight = pureAlloyTotal * wFraction;
+              const rawWeight = res.purity > 0 ? targetPureWeight / res.purity : 0;
+              return { 
+                ...res, 
+                weightFraction: wFraction,
+                weightPercent: wFraction * 100, 
+                rawWeight, 
+                targetElementWeight: targetPureWeight 
+              };
+            });
+
+            const actualRawTotal = results.reduce((s, r) => s + r.rawWeight, 0);
+            const specificVolume = results.reduce((sum, r) => sum + (r.density > 0 ? r.weightFraction / r.density : 0), 0);
+            const estimatedDensity = results.every(r => r.weightFraction === 0 || r.density > 0) && specificVolume > 0 ? 1 / specificVolume : null;
+
+            return { totalContribution, alloyTotal: actualRawTotal, pureAlloyTotal, results, rawSumFactor, estimatedDensity };
+          }, [rows, baseWeight, baseMode, densityOverrides]);
+
+          const handleCopy = useCallback(() => {
+            const csv = summary.results.map(r => `${r.symbol},${r.rawWeight.toFixed(4)}g`).join('\n');
+            navigator.clipboard.writeText(`合計原料重量: ${summary.alloyTotal.toFixed(4)}g\n${csv}`).then(() => {
+              setCopyStatus('コピー完了');
+              setTimeout(() => setCopyStatus('結果をコピー'), 2000);
+            });
+          }, [summary]);
+
+          const baseRow = rows.find(r => r.id === baseMode);
+
+          return (
+            <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-8">
+              <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-4xl font-black text-slate-800 tracking-tighter">Alloy Master</h1>
+                  <p className="text-slate-500 font-medium">モル比から合金原料重量を逆算</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={addRow} className="bg-indigo-600 text-white px-4 py-2 rounded-lg font-bold text-sm shadow-sm hover:bg-indigo-700 transition-colors">
+                    <i className="fas fa-plus mr-2"></i>元素を追加
+                  </button>
+                </div>
+              </header>
+
+              <main className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                {/* 入力パネル */}
+                <div className="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                  <div className="p-6 border-b border-slate-100 bg-slate-50/50">
+                    <h2 className="text-lg font-bold text-slate-700">1. 組成情報の入力</h2>
+                  </div>
+                  <div className="p-6 space-y-4">
+                    <div className="grid grid-cols-12 gap-3 text-[11px] font-bold text-slate-400 uppercase tracking-widest px-1">
+                      <div className="col-span-2">元素</div>
+                      <div className="col-span-3 text-center">モル比 (%)</div>
+                      <div className="col-span-3 text-center">純度 (%)</div>
+                      <div className="col-span-3 text-center">密度 (g/cm³)</div>
+                    </div>
+                    {rows.map((row) => (
+                      <div key={row.id} className="grid grid-cols-12 gap-3 items-center group">
+                        <div className="col-span-2">
+                          <input
+                            type="text"
+                            value={row.elementSymbol}
+                            onChange={(e) => updateRow(row.id, { elementSymbol: e.target.value })}
+                            className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-center uppercase focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
+                            placeholder="Fe"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <input
+                            type="number"
+                            value={row.molarRatio || ''}
+                            onChange={(e) => updateRow(row.id, { molarRatio: parseFloat(e.target.value) || 0 })}
+                            className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-right focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
+                          />
+                        </div>
+                        <div className="col-span-3">
+                          <input
+                            type="number"
+                            value={row.purity}
+                            onChange={(e) => updateRow(row.id, { purity: parseFloat(e.target.value) || 0 })}
+                            className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-right focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
+                          />
+                        </div>
+                        <div className="col-span-3 flex items-center gap-1">
+                          <input type="number" min="0" step="0.001" value={getDensity(row.elementSymbol) ?? ''}
+                            onChange={(e) => {
+                              const symbol = normalizeSymbol(row.elementSymbol);
+                              if (symbol) setDensityOverrides(prev => ({ ...prev, [symbol]: e.target.value }));
+                            }}
+                            className="w-full min-w-0 px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-right focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none"
+                            placeholder="未登録" aria-label={`${row.elementSymbol || '元素'}の密度 g/cm³`} />
+                          <span className="text-[10px] text-slate-400">g/cm³</span>
+                        </div>
+                        <button onClick={() => removeRow(row.id)} className="col-span-1 text-slate-300 hover:text-red-500 transition-colors">
+                          <i className="fas fa-trash-alt"></i>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="px-6 pt-4 bg-slate-50 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                    <span>密度は編集できます。初期値は <a href="https://www.nist.gov/system/files/documents/srd/SRD71UsersGuideV1-2.pdf" target="_blank" rel="noreferrer" className="text-indigo-600 underline">NIST SRD 71 Table A.3</a>（室温付近の元素固体）です。編集値はこのブラウザーに保存されます。</span>
+                    <button onClick={() => setDensityOverrides({})} className="text-indigo-600 hover:underline font-bold">初期値に戻す</button>
+                  </div>
+                  <div className="px-6 py-3 bg-slate-50 text-sm font-bold text-slate-700">
+                    合金の推定密度: {summary.estimatedDensity ? `${summary.estimatedDensity.toFixed(3)} g/cm³` : '密度データを入力してください'}
+                    <span className="block mt-1 text-[11px] font-normal text-slate-500">純元素の体積が加算されると仮定した理論値です。実際の合金密度は相・温度・体積収縮などで異なります。</span>
+                  </div>
+                  <div className="p-6 bg-slate-50 border-t border-slate-100">
+                    <div className="flex flex-col sm:flex-row items-center gap-4">
+                      <div className="flex-1 flex items-center gap-2 w-full">
+                        <select
+                          value={baseMode}
+                          onChange={(e) => setBaseMode(e.target.value)}
+                          className="flex-1 min-w-[140px] text-sm font-bold bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm outline-none"
+                        >
+                          <option value="total">合計原料重量 (Total Charge) を指定</option>
+                          {rows.map(r => <option key={r.id} value={r.id}>{r.elementSymbol || '?'}: の重量を指定</option>)}
+                        </select>
+                      </div>
+                      <div className="flex items-center gap-3 w-full sm:w-auto">
+                        <input
+                          type="number"
+                          value={baseWeight}
+                          onChange={(e) => setBaseWeight(parseFloat(e.target.value) || 0)}
+                          className="w-full sm:w-28 px-4 py-2.5 bg-white border border-slate-200 rounded-xl font-black text-indigo-600 shadow-sm focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all text-center"
+                        />
+                        <span className="text-sm font-bold text-slate-400">g</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 出力パネル */}
+                <div className="lg:col-span-5 space-y-6">
+                  <div className="bg-slate-900 rounded-3xl p-8 text-white shadow-2xl relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-8 opacity-10">
+                      <i className="fas fa-flask text-8xl"></i>
+                    </div>
+                    <div className="relative z-10">
+                      <div className="mb-8">
+                        <span className="text-[11px] font-bold text-indigo-400 uppercase tracking-[0.2em] block mb-2">Total Charge Weight</span>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-5xl font-black tracking-tighter">{summary.alloyTotal.toFixed(4)}</span>
+                          <span className="text-xl font-medium text-slate-500">g</span>
+                        </div>
+                        <div className="mt-3 inline-flex items-center gap-2 px-3 py-1 bg-white/5 rounded-full text-[10px] font-bold text-slate-400">
+                          <i className="fas fa-info-circle"></i>
+                          純合金換算: {summary.pureAlloyTotal.toFixed(4)} g
+                        </div>
+                      </div>
+
+                      <div className="space-y-4 mb-8">
+                        {summary.results.map((res, i) => (
+                          <div key={i} className="flex justify-between items-center group">
+                            <div className="flex items-center gap-4">
+                              <div className="w-10 h-10 flex items-center justify-center bg-indigo-600 rounded-xl text-sm font-black shadow-lg shadow-indigo-500/20">{res.symbol}</div>
+                              <div>
+                                <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">原料必要量</div>
+                                <div className="text-xs font-bold text-indigo-400">{(res.weightPercent).toFixed(2)} wt%</div>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-xl font-mono font-bold">{res.rawWeight.toFixed(4)}<span className="text-[10px] ml-1 opacity-30 font-sans">g</span></div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        onClick={handleCopy}
+                        className="w-full py-4 bg-indigo-600 hover:bg-indigo-500 rounded-2xl text-xs font-bold uppercase tracking-widest transition-all flex items-center justify-center gap-3 shadow-xl shadow-indigo-900/40 active:scale-95"
+                      >
+                        <i className={`fas ${copyStatus.includes('完了') ? 'fa-check' : 'fa-copy'}`}></i>
+                        {copyStatus}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </main>
+
+              {/* 計算プロセス・解説セクション */}
+              <section className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+                <button 
+                  onClick={() => setShowExplanation(!showExplanation)}
+                  className="w-full p-6 flex items-center justify-between hover:bg-slate-50 transition-colors group"
+                >
+                  <div className="flex items-center gap-4 text-left">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:bg-indigo-100 transition-colors">
+                        <i className="fas fa-book-open text-lg"></i>
+                    </div>
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 uppercase tracking-wider">計算プロセスの詳細解説</h2>
+                      <p className="text-xs text-slate-400 font-medium">どのようなステップで重量が算出されたかを確認できます</p>
+                    </div>
+                  </div>
+                  <i className={`fas fa-chevron-${showExplanation ? 'up' : 'down'} text-slate-400 text-sm`}></i>
+                </button>
+
+                {showExplanation && (
+                  <div className="p-8 md:p-12 border-t border-slate-100 space-y-12 animate-in fade-in slide-in-from-top-4 duration-500">
+                    
+                    {/* 表1: 入力パラメータ */}
+                    <div>
+                      <h3 className="text-lg font-black text-slate-800 mb-6 flex items-center gap-3">
+                        <span className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-100 text-slate-500 text-sm font-bold">1</span>
+                        入力データの整理
+                      </h3>
+                      <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-sm">
+                        <table className="w-full text-sm text-left">
+                          <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
+                            <tr>
+                              <th className="px-6 py-4">元素</th>
+                              <th className="px-6 py-4">原子量 (M)</th>
+                              <th className="px-6 py-4">モル比 (x%)</th>
+                              <th className="px-6 py-4">モル分率 (x)</th>
+                              <th className="px-6 py-4">純度 (P)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {summary.results.map((r, i) => (
+                              <tr key={i} className="hover:bg-slate-50/50 transition-colors">
+                                <td className="px-6 py-4 font-black text-indigo-600">{r.symbol}</td>
+                                <td className="px-6 py-4 font-mono">{r.atomicWeight.toFixed(3)}</td>
+                                <td className="px-6 py-4 font-mono">{r.molarRatio.toFixed(2)}%</td>
+                                <td className="px-6 py-4 font-mono">{(r.molarRatio/100).toFixed(4)}</td>
+                                <td className="px-6 py-4 font-mono">{(r.purity * 100).toFixed(2)}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* 解説：モル比から重量比 */}
+                    <div>
+                      <h3 className="text-lg font-black text-slate-800 mb-4 flex items-center gap-3">
+                        <span className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-100 text-slate-500 text-sm font-bold">2</span>
+                        重量比 (wt%) の算出
+                      </h3>
+                      <p className="text-sm text-slate-500 leading-relaxed mb-6">
+                        原子量とモル分率を掛け合わせ、各元素の「質量的な寄与度」を求めます。
+                        これらを合計した値で各要素を割ることで、純粋な合金内での重量割合（重量比）が導き出されます。
+                      </p>
+                      <div className="space-y-4">
+                        <div className="math-box rounded-2xl">
+                          {summary.results.map((r, i) => (
+                            <div key={i} className="flex flex-wrap items-center gap-x-2 border-b border-slate-200/50 py-2 last:border-0">
+                              <span className="font-bold text-slate-600">{r.symbol}の寄与度:</span>
+                              <span>{r.atomicWeight.toFixed(3)} (原子量) × {(r.molarRatio/100).toFixed(4)} (分率) = </span>
+                              <span className="text-indigo-600 font-bold">{r.weightContribution.toFixed(4)}</span>
+                            </div>
+                          ))}
+                          <div className="mt-4 pt-2 border-t-2 border-indigo-200 flex items-center gap-4 text-slate-800 font-black">
+                            <span>全元素の寄与度合計:</span>
+                            <span>{summary.totalContribution.toFixed(4)}</span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {summary.results.map((r, i) => (
+                            <div key={i} className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+                              <p className="font-bold text-slate-400 uppercase mb-1">{r.symbol} の重量比 (wt%)</p>
+                              <div className="font-mono">
+                                ({r.weightContribution.toFixed(4)} / {summary.totalContribution.toFixed(4)}) × 100 = 
+                                <span className="text-indigo-600 font-bold ml-1">{r.weightPercent.toFixed(2)}%</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 解説：逆算ロジック */}
+                    <div>
+                      <h3 className="text-lg font-black text-slate-800 mb-4 flex items-center gap-3">
+                        <span className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-100 text-slate-500 text-sm font-bold">3</span>
+                        原料の不純物を考慮した逆算
+                      </h3>
+                      <p className="text-sm text-slate-500 leading-relaxed mb-6">
+                        原料の純度が100%でない場合、ターゲットとする元素量を得るためには「ターゲット量 / 純度」の原料が必要です。
+                        本システムでは、設定された基準重量（合計、または特定元素）に合わせて合金全体のスケール（純合金換算重量）を決定しています。
+                      </p>
+                      
+                      {baseMode === 'total' ? (
+                        <div className="bg-indigo-50 rounded-2xl p-6 border border-indigo-100">
+                          <h4 className="text-sm font-black text-indigo-900 mb-3 flex items-center gap-2">
+                            <i className="fas fa-bullseye"></i>
+                            パターンA：合計原料重量を {baseWeight}g に固定する場合
+                          </h4>
+                          <div className="math-box bg-white/80 border-indigo-400">
+                            <div>1. 各元素の (重量分率 / 純度) の和を求めます:</div>
+                            <div className="py-2 pl-4">
+                              {summary.results.map((r, i) => (
+                                <span key={i}>({r.weightFraction.toFixed(4)} / {r.purity.toFixed(4)}) {i < summary.results.length - 1 ? '+ ' : ''}</span>
+                              ))}
+                              <div className="font-bold text-indigo-600 mt-1">= {summary.rawSumFactor.toFixed(6)}</div>
+                            </div>
+                            <div className="mt-2">2. 純合金としての合計重量を算出します:</div>
+                            <div className="py-2 pl-4">
+                              {baseWeight} / {summary.rawSumFactor.toFixed(6)} = <span className="font-bold text-indigo-600">{summary.pureAlloyTotal.toFixed(6)} g (純合金重量)</span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bg-indigo-50 rounded-2xl p-6 border border-indigo-100">
+                          <h4 className="text-sm font-black text-indigo-900 mb-3 flex items-center gap-2">
+                            <i className="fas fa-bullseye"></i>
+                            パターンB：{baseRow?.elementSymbol} の原料重量を {baseWeight}g に固定する場合
+                          </h4>
+                          <div className="math-box bg-white/80 border-indigo-400">
+                            <div>1. {baseRow?.elementSymbol} が必要とする「純粋な元素重量」を求めます:</div>
+                            <div className="py-2 pl-4">
+                              {baseWeight}g (原料) × {baseRow ? (baseRow.purity / 100).toFixed(4) : 0} (純度) = 
+                              <span className="font-bold text-indigo-600 ml-2">{(summary.results.find(r=>r.id===baseMode)?.targetElementWeight || 0).toFixed(6)} g</span>
+                            </div>
+                            <div className="mt-2">2. その元素の重量比率から、全体の純合金重量を算出します:</div>
+                            <div className="py-2 pl-4">
+                              {(summary.results.find(r=>r.id===baseMode)?.targetElementWeight || 0).toFixed(6)} / {(summary.results.find(r=>r.id===baseMode)?.weightFraction || 1).toFixed(6)} = 
+                              <span className="font-bold text-indigo-600 ml-2">{summary.pureAlloyTotal.toFixed(6)} g (純合金重量)</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 最終結果 */}
+                    <div>
+                      <h3 className="text-lg font-black text-slate-800 mb-4 flex items-center gap-3">
+                        <span className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-100 text-slate-500 text-sm font-bold">4</span>
+                        最終的な各原料の秤量値
+                      </h3>
+                      <p className="text-sm text-slate-500 leading-relaxed mb-6">
+                        算出された「純合金重量」にそれぞれの重量分率を掛け、さらに純度で割ることで、実際に電子天秤で測るべき原料重量が確定します。
+                      </p>
+                      <div className="grid grid-cols-1 gap-4">
+                        {summary.results.map((r, i) => (
+                          <div key={i} className="flex flex-col md:flex-row md:items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-200">
+                            <div className="flex items-center gap-4 mb-3 md:mb-0">
+                              <span className="w-12 h-12 flex items-center justify-center bg-white border-2 border-indigo-100 rounded-xl font-black text-indigo-600">{r.symbol}</span>
+                              <div className="text-xs font-mono text-slate-500">
+                                ({summary.pureAlloyTotal.toFixed(4)} × {r.weightFraction.toFixed(4)}) / {r.purity.toFixed(4)}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <span className="text-2xl font-black text-slate-800 tracking-tighter">{r.rawWeight.toFixed(4)}</span>
+                              <span className="text-sm font-bold text-slate-400 ml-1">g</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                  </div>
+                )}
+              </section>
+
+              <footer className="text-center py-8">
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                  &copy; 2025 Alloy Master Project
+                </p>
+              </footer>
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
